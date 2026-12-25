@@ -1052,3 +1052,29 @@ async def test_probe_heaters_keeps_only_answering_addresses() -> None:
     assert "A1" in gw.commands
     assert {frame[4] for frame in gw.transmitted()} == {6, 7}
     assert gw.writer.closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("requested", [2, 3])
+async def test_forwarded_status_matches_origin_only(requested: int) -> None:
+    """A forwarded B9 matches a read of its origin and never one of its relay."""
+    gw, _, link = await connected(DIALECT_A)
+    try:
+        data = bytes.fromhex("B9 18 24 2A 01 00 D0 2A 26 18 14 01 25 00")
+        reply = build_frame(
+            DIALECT_A, 3, 1, data, path=(2, 3, 1, 1, 1), network_id=NET
+        )
+        gw.responder = lambda air: [
+            rx_line(reply),
+            rx_line(build_ack(DIALECT_A, requested, 1, NET)),
+        ]
+        acked, frame = await link.request(
+            requested, p.request_status(), p.reply_predicate(p.OP_STATUS)
+        )
+        assert acked
+        if requested == 2:
+            assert frame is not None and frame.payload == data
+        else:
+            assert frame is None
+    finally:
+        await link.close()
