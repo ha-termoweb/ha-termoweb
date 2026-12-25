@@ -483,12 +483,30 @@ class RadioLink:
         air = build_frame(
             self._dialect, self._station_id, dst, payload, network_id=self._network_id
         )
+
+        def matches_sender(frame: Frame) -> bool:
+            """Match one relayed dialect-A B9 reply only during a status read."""
+            # Keep all transport acknowledgements and writes unchanged.
+            if self._dialect.name != "A" or payload != b"\xb8":
+                return frame.src == dst
+            route = frame.path
+            if not route or route[0] == frame.src:
+                return frame.src == dst
+            return (
+                frame.payload.startswith(b"\xb9")
+                and len(route) == 5
+                and route[0] == dst
+                and route[1] == frame.src
+                and frame.src not in (0, 255, self._station_id)
+                and route[2:] == bytes([self._station_id]) * 3
+            )
+
         reply = self._add_frame_waiter(
             lambda rx: (
                 rx.frame.ok
                 and not rx.frame.is_ack
                 and rx.frame.network_id == self._network_id
-                and rx.frame.src == dst
+                and matches_sender(rx.frame)
                 and rx.frame.dst == self._station_id
                 and predicate(rx.frame)
             )
