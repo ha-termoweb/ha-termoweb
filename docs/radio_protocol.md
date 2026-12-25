@@ -34,6 +34,12 @@ the on-air bytes are the logical bytes.
 An **ack** is 8 bytes: `len net(2) acker sender 80 crc(2)`. It has no path,
 tag or payload.
 
+For a dialect-A report with path `02 03 01 01 01`, heater 2 originated
+the data and heater 3 forwarded it to station 1. Attribute the status or
+programme to heater 2 and acknowledge the final hop. For a B8 read, the
+corresponding B9 reply belongs to heater 2 even when the last sender is 3.
+This rule covers one relay and does not change write acknowledgements.
+
 ## 3. Dialects
 
 The layout above is the same in both dialects. Only the framing differs.
