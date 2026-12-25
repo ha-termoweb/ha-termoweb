@@ -272,6 +272,28 @@ class RadioListener(_WSStatusMixin):
             )
             return
         kind = protocol.classify_unsolicited(frame)
+        # Dialect A can forward another heater's report. Acknowledge the last
+        # hop but attribute the data to the first element in the path.
+        if (
+            link.dialect.name == "A"
+            and kind in (protocol.Unsolicited.REPORT, protocol.Unsolicited.PROGRAM_REPORT)
+            and frame.path
+            and frame.path[0] != frame.src
+        ):
+            path = frame.path
+            station = link.station_id
+            origin = str(path[0])
+            origin_type = self._node_type_for(origin)
+            if (
+                len(path) != 5
+                or path[1] != frame.src
+                or path[2:] != bytes([station]) * 3
+                or path[0] in (0, station, BROADCAST_ID)
+                or origin_type is None
+            ):
+                # Do not publish an ambiguous report under the relay's name.
+                return
+            addr, node_type = origin, origin_type
         payload = frame.payload
         if kind is protocol.Unsolicited.REGISTRATION:
             _LOGGER.info("Heater %s registered; sending clock sync", addr)
