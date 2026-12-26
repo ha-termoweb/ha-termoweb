@@ -1056,15 +1056,22 @@ async def test_probe_heaters_keeps_only_answering_addresses() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("requested", [2, 3])
-@pytest.mark.parametrize("opcode", [p.OP_STATUS, p.OP_PROGRAM_READ])
-async def test_forwarded_read_matches_origin_only(requested: int, opcode: int) -> None:
-    """Match a forwarded status or programme only to its origin."""
+@pytest.mark.parametrize(
+    ("opcode", "data"),
+    [
+        (p.OP_STATUS, bytes.fromhex("B9 18 24 2A 01 00 D0 2A 26 18 14 01 25 00")),
+        (p.OP_PROGRAM_READ, bytes([0xB1]) + bytes([0x55]) * 84),
+        (p.OP_ENERGY, bytes.fromhex("BD 00 00 03 E8")),
+        (p.OP_IDENTITY, bytes([0x5B, 0x77]) + bytes(18)),
+        (p.OP_ADVANCED_READ, bytes([0xDB]) + bytes(16)),
+    ],
+)
+async def test_forwarded_read_matches_origin_only(
+    requested: int, opcode: int, data: bytes
+) -> None:
+    """A read reply belongs to the origin, never to the last hop."""
     gw, _, link = await connected(DIALECT_A)
     try:
-        if opcode == p.OP_PROGRAM_READ:
-            data = bytes([0xB1]) + bytes([0x55]) * 84
-        else:
-            data = bytes.fromhex("B9 18 24 2A 01 00 D0 2A 26 18 14 01 25 00")
         reply = build_frame(
             DIALECT_A, 3, 1, data, path=(2, 3, 1, 1, 1), network_id=NET
         )
@@ -1080,5 +1087,38 @@ async def test_forwarded_read_matches_origin_only(requested: int, opcode: int) -
             assert frame is not None and frame.payload == data
         else:
             assert frame is None
+    finally:
+        await link.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("request_data", "response", "path"),
+    [
+        (b"\xbc", b"\xbd" + bytes(4), (2, 4, 1, 1, 1)),
+        (b"\xbc", b"\xbd" + bytes(4), (2, 3, 4, 1, 1)),
+        (b"\xbc", b"\xbd" + bytes(4), (4, 3, 1, 1, 1)),
+        (b"\xbc", b"\xbd" + bytes(3), (2, 3, 1, 1, 1)),
+        (b"\xbc", b"\xb9" + bytes(4), (2, 3, 1, 1, 1)),
+        (b"\xb4\x00", b"\xb5\x55", (2, 3, 1, 1, 1)),
+    ],
+)
+async def test_relay_does_not_bypass_read_checks(
+    request_data: bytes, response: bytes, path: tuple[int, ...]
+) -> None:
+    """Reject other origins, malformed paths, invalid data and relayed writes."""
+    gw, _, link = await connected(DIALECT_A)
+    try:
+        reply = build_frame(DIALECT_A, 3, 1, response, path=path, network_id=NET)
+        gw.responder = lambda air: [
+            rx_line(reply),
+            rx_line(build_ack(DIALECT_A, 2, 1, NET)),
+        ]
+        length = 5 if request_data == p.request_energy() else 2
+        acked, frame = await link.request(
+            2, request_data, p.reply_predicate(request_data[0], length)
+        )
+        assert acked
+        assert frame is None
     finally:
         await link.close()
