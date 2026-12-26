@@ -275,6 +275,25 @@ async def test_unloading_during_the_debounce_sends_nothing(
     nodes.set_settings.assert_not_awaited()
 
 
+async def test_half_hour_schedule(
+    hass: HomeAssistant,
+    nodes: FakeNodes,
+    config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Monday 01:30 selects the fourth slot and preserves the full week."""
+    freezer.move_to(datetime(2024, 1, 1, 1, 30, tzinfo=dt_util.get_default_time_zone()))
+    prog = [0] * 336
+    prog[3] = 1
+    nodes.settings[("htr", "1")]["prog"] = prog
+    await setup_entry(hass, config_entry)
+    assert hass.states.get(HTR).attributes["program_slot"] == "night"
+    await call(hass, DOMAIN, "set_schedule", HTR, prog=prog)
+    assert nodes.set_settings.await_args.kwargs["prog"] == prog
+    await call(hass, DOMAIN, "set_schedule", HTR, prog=PROG)
+    assert hass.states.get(HTR).attributes["prog"] == [v for v in PROG for _ in range(2)]
+
+
 async def test_set_schedule_writes_the_program(
     hass: HomeAssistant, nodes: FakeNodes, config_entry: MockConfigEntry
 ) -> None:
@@ -299,7 +318,7 @@ async def test_set_schedule_schema_rejects_bad_programs(
     config_entry: MockConfigEntry,
     prog: list[Any],
 ) -> None:
-    """The service schema only accepts 168 values of 0, 1 or 2."""
+    """Reject incorrect lengths and codes."""
     await setup_entry(hass, config_entry)
 
     with pytest.raises(vol.Invalid):

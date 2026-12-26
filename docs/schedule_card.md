@@ -3,7 +3,7 @@
 The integration includes a dashboard card. With it you can:
 
 - set the **Cold**, **Night** and **Day** preset temperatures of a heater,
-- choose, for each hour of the week, which preset the heater uses,
+- choose, for each slot of the week, which preset the heater uses,
 - copy a day to other days, or copy a whole schedule to another heater.
 
 It works with cloud heaters (TermoWeb, Ducaheat, Tevolve) and with local radio heaters. The heater follows the schedule when its mode is **Auto**.
@@ -27,8 +27,8 @@ The card shows your first heater. Use the list at the top of the card to choose 
 
 - **Heater list** (top right): choose the heater to edit.
 - **Cold**, **Night**, **Day**: the preset temperatures. Change a value and click **Save Presets**.
-- **Set hourly slot to**: click **Cold**, **Night** or **Day**. Then click an hour in the grid, or hold the mouse button and drag over several hours. The colours show which preset each hour uses.
-- **Copy From** / **Copy To**: copy the hours of one day to another day, or to all days. Click **Copy**.
+- **Set hourly slot to** or **Set half-hour slot to**: click **Cold**, **Night** or **Day**. Then click a slot in the grid, or hold the mouse button and drag over several hours. The colours show which preset each slot uses.
+- **Copy From** / **Copy To**: copy the slots of one day to another day, or to all days. Click **Copy**.
 - **Copy everything to heater**: choose another heater and click **Copy to Entity**. The card switches to that heater and shows the copied schedule and presets. Nothing is sent yet: click **Save** to send them.
 - **Save**: send your changes to the heater. **● unsaved** shows that you have changes that are not sent yet.
 - **Revert**: throw away your changes.
@@ -71,3 +71,12 @@ lovelace:
 - **"Custom element doesn't exist: termoweb-schedule-card"**: reload the page in your browser. On a computer, press **Ctrl + F5** (**Cmd + Shift + R** on a Mac). In the Home Assistant app, pull the page down. Also check that the TermoWeb integration is loaded under **Settings → Devices & Services**.
 - **The heater list is empty**: the card lists the climate entities of this integration. Check that your heaters show in **Settings → Devices & Services → TermoWeb**. If you set `include_pattern`, check that it matches your entity IDs.
 - **"Save failed"**: the message says why. For a cloud heater, check that Home Assistant can reach the cloud. For a radio heater, check that the radio stick or gateway is connected.
+
+The card uses the weekly programme reported by the selected heater. A
+168-value programme gives 24 rows per day. A 336-value programme gives
+48 rows per day, starting at 00:00 and ending at 23:30. Both start on Monday.
+
+Copying an hourly schedule to a half-hour heater repeats each value twice.
+To copy in the other direction, both halves of every hour must match.
+The card stops the copy if it would discard a change. Copying is local
+until you save.

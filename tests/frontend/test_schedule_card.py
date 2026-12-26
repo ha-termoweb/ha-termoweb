@@ -249,5 +249,5 @@ def test_schedule_card_clears_cache_when_prog_missing() -> None:
     assert data["afterInvalid"]["dirtyProg"] is False
     assert (
         data["afterInvalid"]["warnText"]
-        == "This entity has no valid 'prog' (expected 168 ints)."
+        == "This entity has no valid 'prog' (expected 168 or 336 ints)."
     )

@@ -1,8 +1,8 @@
 set_schedule:
   name: Set weekly schedule
   description: >-
-    Set the 7×24 weekly program for a TermoWeb heater. The program is a list of
-    168 integers, where each value corresponds to one hour of the week starting
+    Set a weekly program with 168 hourly values or, for heaters reporting a
+    half-hour schedule, 336 half-hourly values. The first slot starts on
     Monday 00:00. Use 0 for the cold preset, 1 for the night preset and 2 for
     the day preset.
   target:
@@ -13,8 +13,8 @@ set_schedule:
     prog:
       name: Program
       description: >-
-        A list of 168 integers (0, 1 or 2) representing the heater’s weekly
-        schedule. Index 0 is Monday 00:00, index 1 is Monday 01:00, and so on.
+        Use 168 or 336 integers (0, 1 or 2). Index 0 is Monday 00:00. Index 1
+        is Monday 01:00 for hourly schedules or 00:30 for half-hour schedules.
       example: '[0,0,0,1,1,2,2,0,1,2,0,...]'
       required: true
 

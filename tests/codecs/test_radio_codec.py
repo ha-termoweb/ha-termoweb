@@ -154,14 +154,18 @@ def test_program_is_monday_first_168_ints() -> None:
     assert prog[-24:] == sunday  # Sunday is the last day
 
 
-def test_program_with_split_half_hours_is_omitted() -> None:
-    """A half-hourly program with a split hour has no faithful hourly form."""
+def test_program_preserves_split_half_hours() -> None:
+    """A split Sunday hour survives rotation and encoding without loss."""
 
     slots = [2] * (48 * 7)
     slots[1] = 0
     record = p.decode_program(b"\xb1" + p._pack_slots(slots))
 
-    assert codec.prog_from_program(record) is None
+    prog = codec.prog_from_program(record)
+    assert prog == slots[48:] + slots[:48]
+    assert codec.encode_command(SetProgram(prog)) == b"\xb2" + p._pack_slots(slots)
+    with pytest.raises(ValueError, match="half-hour"):
+        codec.encode_command(SetProgram(prog), DIALECT_B)
 
 
 def test_power_request_maps_max_power() -> None:
@@ -202,7 +206,7 @@ def test_encode_program_rotates_to_sunday_first() -> None:
 
     assert payload[0] == p.OP_PROGRAM_WRITE and len(payload) == 85
     decoded = p.decode_program(b"\xb1" + payload[1:])
-    assert codec.prog_from_program(decoded) == prog
+    assert codec.prog_from_program(decoded) == [v for v in prog for _ in range(2)]
     assert decoded.hourly[:24] == tuple([0] * 24)  # wire day 0 = Sunday
 
 
