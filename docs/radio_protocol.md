@@ -36,8 +36,9 @@ tag or payload.
 
 For a dialect-A report with path `02 03 01 01 01`, heater 2 originated
 the data and heater 3 forwarded it to station 1. Attribute the status or
-programme to heater 2 and acknowledge the final hop. For a B8 read, the
-corresponding B9 reply belongs to heater 2 even when the last sender is 3.
+programme to heater 2 and acknowledge the final hop. For B8 status and B0
+programme reads, the corresponding B9 and B1 replies belong to heater 2
+even when the last sender is 3.
 This rule covers one relay and does not change write acknowledgements.
 
 ## 3. Dialects
