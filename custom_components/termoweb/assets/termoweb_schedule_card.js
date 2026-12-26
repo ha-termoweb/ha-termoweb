@@ -14,7 +14,9 @@
   const MODE = { COLD: 0, NIGHT: 1, DAY: 2 };
   const COLORS = { 0: "#00BCD4", 1: "#0D47A1", 2: "#FB8C00" };
   function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
-  function hourIdx(day, hour) { return day * 24 + hour; }
+  function validWeek(prog) {
+    return Array.isArray(prog) && (prog.length === 168 || prog.length === 336);
+  }
 
   class TermoWebScheduleCard extends HTMLElement {
     constructor() {
@@ -97,7 +99,7 @@
       const u = st?.attributes?.units; this._units = (u === "F" || u === "C") ? u : "C";
 
       if (!this._isInteracting && !this._dirtyProg) {
-        const p = st?.attributes?.prog; this._progLocal = (Array.isArray(p) && p.length === 168) ? p.slice() : null;
+        const p = st?.attributes?.prog; this._progLocal = (validWeek(p)) ? p.slice() : null;
         this._renderGridColors();
       }
       if (!this._isInteracting && !this._dirtyPresets) {
@@ -129,7 +131,7 @@
       if (!this._matchesIncludePattern(entityId)) return false;
       const attrs = stateObj?.attributes;
       if (this._hasTermoWebMarkers(attrs)) return true;
-      return Array.isArray(attrs?.prog) && attrs.prog.length === 168;
+      return validWeek(attrs?.prog);
     }
 
     _build() {
@@ -206,14 +208,7 @@
 
       // Grid
       const grid = document.createElement("div"); grid.className="grid";
-      grid.appendChild(document.createElement("div"));
-      for (let d=0; d<7; d++){ const dh=document.createElement("div"); dh.className="dayhdr"; dh.textContent=DAY_NAMES[d]; grid.appendChild(dh); }
       const cells = [];
-      for (let h=0; h<24; h++){ const hl=document.createElement("div"); hl.className="hour"; hl.textContent=String(h).padStart(2,"0")+":00"; grid.appendChild(hl);
-        for (let d=0; d<7; d++){ const cell=document.createElement("div"); cell.className="cell"; cell.dataset.day=String(d); cell.dataset.hour=String(h);
-          cell.addEventListener("pointerdown",(ev)=>{ev.preventDefault();this._startDrag();this._paintCell(d,h);});
-          cell.addEventListener("pointerenter",()=>{if(this._isDragging)this._paintCell(d,h);});
-          grid.appendChild(cell); cells.push(cell); }}
       grid.addEventListener("pointerleave",()=>this._stopDrag()); wrap.appendChild(grid);
 
       // Copy day row
@@ -250,7 +245,7 @@
         presetDay: presetRow.querySelector("#tw_p_day"),
         savePresetsBtn,
         presetFeedback,
-        modeCold, modeNight, modeDay, warn, grid, cells,
+        modeCold, modeNight, modeDay, modeLabel, warn, grid, cells,
         copyFromSel: copyRow.querySelector("#copyFromSel"),
         copyToSel: copyRow.querySelector("#copyToSel"),
         copyEntitySel: copyAllRow.querySelector("#copyEntitySel"),
@@ -415,12 +410,12 @@
     _syncModeButtons(){ const s=this._selectedMode; this._els.modeCold.classList.toggle("active",s===MODE.COLD);
       this._els.modeNight.classList.toggle("active",s===MODE.NIGHT); this._els.modeDay.classList.toggle("active",s===MODE.DAY); }
     _syncWarn(){ const hasEntities=Array.isArray(this._entities)&&this._entities.length>0;
-      const has=Array.isArray(this._progLocal)&&this._progLocal.length===168;
+      const has=validWeek(this._progLocal);
       let baseWarn="";
       if(!hasEntities) {
         baseWarn="No valid TermoWeb climate entities found. Set 'entity' explicitly or adjust 'include_pattern'.";
       } else if (!has) {
-        baseWarn="This entity has no valid 'prog' (expected 168 ints).";
+        baseWarn="This entity has no valid 'prog' (expected 168 or 336 ints).";
       }
       this._els.warn.textContent=[baseWarn,this._statusWarn].filter(Boolean).join(" ");
       this._els.grid.classList.toggle("ghost",!has); }
@@ -428,21 +423,63 @@
       if(fromEl && fromEl!==document.activeElement) fromEl.value=String(this._copyFrom);
       if(toEl && toEl!==document.activeElement) toEl.value=(this._copyTo==="All")?"All":String(this._copyTo);
     }
-    _renderGridColors(){ const prog=this._progLocal, cells=this._els.cells; if(!cells||!Array.isArray(prog)||prog.length!==168) return;
-      for(let h=0;h<24;h++){ for(let d=0; d<7; d++){ const k=hourIdx(d,h); const m=clamp(Number(prog[k]??0),0,2); const cell=cells[h*7+d]; if(cell) cell.style.background=COLORS[m]; }}}
+    _renderGridColors() {
+      const prog = this._progLocal;
+      const { grid, cells, modeLabel } = this._els;
+      const rows = validWeek(prog) ? prog.length / 7 : 24;
+      if (cells.length !== rows * 7) {
+        while (grid.firstChild) grid.removeChild(grid.firstChild);
+        cells.length = 0;
+        modeLabel.textContent = rows === 48 ? "Set half-hour slot to:" : "Set hourly slot to:";
+        grid.appendChild(document.createElement("div"));
+        for (const name of DAY_NAMES) {
+          const header = document.createElement("div");
+          header.className = "dayhdr";
+          header.textContent = name;
+          grid.appendChild(header);
+        }
+        for (let slot = 0; slot < rows; slot++) {
+          const label = document.createElement("div");
+          label.className = "hour";
+          const minutes = slot * (1440 / rows);
+          label.textContent = String(Math.floor(minutes / 60)).padStart(2, "0")
+            + (minutes % 60 ? ":30" : ":00");
+          grid.appendChild(label);
+          for (let day = 0; day < 7; day++) {
+            const cell = document.createElement("div");
+            cell.className = "cell";
+            cell.dataset.day = String(day);
+            cell.dataset.hour = String(slot);
+            cell.addEventListener("pointerdown", (ev) => {
+              ev.preventDefault();
+              this._startDrag();
+              this._paintCell(day, slot);
+            });
+            cell.addEventListener("pointerenter", () => {
+              if (this._isDragging) this._paintCell(day, slot);
+            });
+            grid.appendChild(cell);
+            cells.push(cell);
+          }
+        }
+      }
+      cells.forEach((cell, i) => {
+        const index = (i % 7) * rows + Math.floor(i / 7);
+        cell.style.background = validWeek(prog) ? COLORS[clamp(Number(prog[index]), 0, 2)] : "";
+      });
+    }
 
-    // Actions
     _setMode(m){ this._selectedMode=m; this._syncModeButtons(); }
     _startDrag(){ this._isDragging=true; } _stopDrag(){ this._isDragging=false; }
-    _paintCell(day,hour){ if(!Array.isArray(this._progLocal)||this._progLocal.length!==168) return;
+    _paintCell(day,hour){ if(!validWeek(this._progLocal)) return;
       this._clearErrorSaveStatusOnInteraction();
-      const k=hourIdx(day,hour); if(this._progLocal[k]!==this._selectedMode){ this._progLocal=this._progLocal.slice(); this._progLocal[k]=this._selectedMode; this._dirtyProg=true;
+      const k=day * (this._progLocal.length / 7) + hour; if(this._progLocal[k]!==this._selectedMode){ this._progLocal=this._progLocal.slice(); this._progLocal[k]=this._selectedMode; this._dirtyProg=true;
         const cell=this._els.cells[hour*7+day]; if(cell) cell.style.background=COLORS[this._selectedMode]; this._syncHeader(); }}
 
-    _copyDays(){ if(!Array.isArray(this._progLocal)||this._progLocal.length!==168) return;
+    _copyDays(){ if(!validWeek(this._progLocal)) return;
       this._clearErrorSaveStatusOnInteraction();
-      const from=clamp(Number(this._copyFrom),0,6); const to=this._copyTo; const next=this._progLocal.slice(); const src=next.slice(from*24,from*24+24);
-      if(to==="All"){ for(let d=0; d<7; d++) next.splice(d*24,24,...src); } else { const d=clamp(Number(to),0,6); next.splice(d*24,24,...src); }
+      const from=clamp(Number(this._copyFrom),0,6); const to=this._copyTo; const next=this._progLocal.slice(); const width=next.length/7; const src=next.slice(from*width,(from+1)*width);
+      if(to==="All"){ for(let d=0; d<7; d++) next.splice(d*width,width,...src); } else { const d=clamp(Number(to),0,6); next.splice(d*width,width,...src); }
       this._progLocal=next; this._dirtyProg=true; this._renderGridColors(); this._syncHeader(); }
 
     _normalizePresetTriplet(raw){ if(!Array.isArray(raw)||raw.length!==3) return [null,null,null];
@@ -454,8 +491,25 @@
       const target = this._copyEntityTarget;
       if (!target || !this._hass.states[target]) return;
 
-      const srcProg = Array.isArray(this._progLocal) && this._progLocal.length === 168 ? this._progLocal.slice() : null;
+      let srcProg = validWeek(this._progLocal) ? this._progLocal.slice() : null;
       const srcPresets = this._normalizePresetTriplet(this._ptempLocal);
+
+      const dest = this._hass.states[target]?.attributes?.prog;
+      if (srcProg && validWeek(dest) && dest.length !== srcProg.length) {
+        if (dest.length === 336) {
+          srcProg = srcProg.flatMap(value => [value, value]);
+        } else {
+          if (srcProg.some((value, i) => i % 2 && value !== srcProg[i - 1])) {
+            this._setSaveStatus("Cannot copy split hours to an hourly heater.", "error");
+            return;
+          }
+          srcProg = srcProg.filter((_, i) => i % 2 === 0);
+        }
+      }
+      if (srcProg && !validWeek(dest)) {
+        this._setSaveStatus("Refresh the destination heater’s schedule first.", "error");
+        return;
+      }
 
       // Switch selected entity (do NOT trigger change handler)
       this._entity = target;
@@ -466,7 +520,7 @@
       const u = this._stateObj?.attributes?.units; this._units = (u === "F" || u === "C") ? u : "C";
 
       // Apply copies locally and mark dirty; DO NOT save
-      if (srcProg && srcProg.length === 168) {
+      if (validWeek(srcProg)) {
         this._progLocal = srcProg.slice();
         this._dirtyProg = true;
       } else {
@@ -491,12 +545,12 @@
 
     _revert(){ const st=this._stateObj; const prog=st?.attributes?.prog; const ptemp=st?.attributes?.ptemp;
       this._clearErrorSaveStatusOnInteraction();
-      this._progLocal=(Array.isArray(prog)&&prog.length===168)?prog.slice():null; this._ptempLocal=this._normalizePresetTriplet(ptemp);
+      this._progLocal=(validWeek(prog))?prog.slice():null; this._ptempLocal=this._normalizePresetTriplet(ptemp);
       this._presetInvalid=[false,false,false]; this._presetFeedback=""; this._dirtyProg=false; this._dirtyPresets=false; this._renderGridColors(); this._syncPresetInputs(); this._syncPresetValidationUI(); this._syncHeader(); this._syncWarn(); }
     _refresh(){ this._clearErrorSaveStatusOnInteraction(); this._isInteracting=false; this._dirtyProg=false; this._dirtyPresets=false; this._presetInvalid=[false,false,false]; this._presetFeedback=""; this.hass=this._hass; }
     async _save(){ if(!this._entity||!this._hass) return;
       if(this._savingProg||this._savingPresets) return;
-      const willSaveProg=Array.isArray(this._progLocal)&&this._progLocal.length===168&&this._dirtyProg;
+      const willSaveProg=validWeek(this._progLocal)&&this._dirtyProg;
       const willSavePresets=this._dirtyPresets;
       if(!willSaveProg&&!willSavePresets) return;
       this._savingProg=true;
