@@ -383,4 +383,30 @@ assert(
 );
 assert(card._els.warn.textContent === "", "Valid program keeps warning hidden");
 
+
+// A split hour must survive editing, copying and saving.
+const half = new cardClass();
+half.setConfig({entity: "climate.test"});
+hass.states["climate.test"].attributes.prog = Array(336).fill(1);
+half.hass = hass;
+assert(half._els.cells.length === 336, "Half-hour grid has 48 rows");
+half._setMode(2);
+half._paintCell(0, 17);
+assert(half._progLocal[16] === 1 && half._progLocal[17] === 2, "08:30 changes independently");
+half._copyFrom = 0;
+half._copyTo = 6;
+half._copyDays();
+assert(half._progLocal[305] === 2 && half._progLocal[304] === 1, "Sunday copy keeps 08:30");
+half._copyEntityTarget = "climate.other";
+half._copyToEntity();
+assert(half._entity === "climate.test", "Block lossy conversion to hourly slots");
+await half._save();
+const saved = hass.callServiceCalls.at(-1);
+assert(saved.service === "set_schedule" && saved.data.prog.length === 336, "Save all slots");
+half._revert();
+half._copyToEntity();
+assert(half._progLocal.length === 168, "Equal halves can collapse to hours");
+half._copyEntityTarget = "climate.test";
+half._copyToEntity();
+assert(half._progLocal.length === 336, "Copying hourly to half hourly doubles slots");
 console.log("All schedule card JS checks passed");
