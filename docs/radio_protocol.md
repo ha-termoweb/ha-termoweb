@@ -34,6 +34,27 @@ the on-air bytes are the logical bytes.
 An **ack** is 8 bytes: `len net(2) acker sender 80 crc(2)`. It has no path,
 tag or payload.
 
+For a dialect-A report with path `02 03 01 01 01`, heater 2 originated
+the data and heater 3 forwarded it to station 1. Attribute the status or
+programme to heater 2 and acknowledge the final hop. The same rule applies
+to these read requests and their replies.
+
+| Read | Request | Reply |
+| --- | --- | --- |
+| Status | B8 | B9 |
+| Programme | B0 | B1 |
+| Energy counter | BC | BD |
+| Identity | 5A | 5B |
+| Advanced record | DA | DB |
+
+Only a single relay with a matching origin, last hop and station padding
+is supported. The usual network, destination, integrity and reply checks
+still apply. A nine-byte dialect-A keepalive clock sync (52, suffix 03)
+can also receive its 53 verdict via the same route. A 53 55 confirms the
+sync and a 53 56 reports rejection. The relay cannot claim either verdict
+for its own keepalive. Registration, heater settings, programme writes
+and transport acknowledgements are unchanged.
+
 ## 3. Dialects
 
 The layout above is the same in both dialects. Only the framing differs.

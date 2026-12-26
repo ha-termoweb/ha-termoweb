@@ -1052,3 +1052,112 @@ async def test_probe_heaters_keeps_only_answering_addresses() -> None:
     assert "A1" in gw.commands
     assert {frame[4] for frame in gw.transmitted()} == {6, 7}
     assert gw.writer.closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("requested", [2, 3])
+@pytest.mark.parametrize(
+    ("opcode", "data"),
+    [
+        (p.OP_STATUS, bytes.fromhex("B9 18 24 2A 01 00 D0 2A 26 18 14 01 25 00")),
+        (p.OP_PROGRAM_READ, bytes([0xB1]) + bytes([0x55]) * 84),
+        (p.OP_ENERGY, bytes.fromhex("BD 00 00 03 E8")),
+        (p.OP_IDENTITY, bytes([0x5B, 0x77]) + bytes(18)),
+        (p.OP_ADVANCED_READ, bytes([0xDB]) + bytes(16)),
+    ],
+)
+async def test_forwarded_read_matches_origin_only(
+    requested: int, opcode: int, data: bytes
+) -> None:
+    """A read reply belongs to the origin, never to the last hop."""
+    gw, _, link = await connected(DIALECT_A)
+    try:
+        reply = build_frame(
+            DIALECT_A, 3, 1, data, path=(2, 3, 1, 1, 1), network_id=NET
+        )
+        gw.responder = lambda air: [
+            rx_line(reply),
+            rx_line(build_ack(DIALECT_A, requested, 1, NET)),
+        ]
+        acked, frame = await link.request(
+            requested, bytes([opcode]), p.reply_predicate(opcode, len(data))
+        )
+        assert acked
+        if requested == 2:
+            assert frame is not None and frame.payload == data
+        else:
+            assert frame is None
+    finally:
+        await link.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("request_data", "response", "path"),
+    [
+        (b"\xbc", b"\xbd" + bytes(4), (2, 4, 1, 1, 1)),
+        (b"\xbc", b"\xbd" + bytes(4), (2, 3, 4, 1, 1)),
+        (b"\xbc", b"\xbd" + bytes(4), (4, 3, 1, 1, 1)),
+        (b"\xbc", b"\xbd" + bytes(3), (2, 3, 1, 1, 1)),
+        (b"\xbc", b"\xb9" + bytes(4), (2, 3, 1, 1, 1)),
+        (b"\xb4\x00", b"\xb5\x55", (2, 3, 1, 1, 1)),
+    ],
+)
+async def test_relay_does_not_bypass_read_checks(
+    request_data: bytes, response: bytes, path: tuple[int, ...]
+) -> None:
+    """Reject other origins, malformed paths, invalid data and relayed writes."""
+    gw, _, link = await connected(DIALECT_A)
+    try:
+        reply = build_frame(DIALECT_A, 3, 1, response, path=path, network_id=NET)
+        gw.responder = lambda air: [
+            rx_line(reply),
+            rx_line(build_ack(DIALECT_A, 2, 1, NET)),
+        ]
+        length = 5 if request_data == p.request_energy() else 2
+        acked, frame = await link.request(
+            2, request_data, p.reply_predicate(request_data[0], length)
+        )
+        assert acked
+        assert frame is None
+    finally:
+        await link.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target", "path", "verdict", "matched"),
+    [
+        (2, (2, 3, 1, 1, 1), b"\x53\x55", True),
+        (2, (2, 3, 1, 1, 1), b"\x53\x56", True),
+        (2, (2, 3, 1, 1, 1), b"\x53\x00", False),
+        (2, (2, 4, 1, 1, 1), b"\x53\x55", False),
+        (3, (2, 3, 1, 1, 1), b"\x53\x55", False),
+        (3, (3, 1, 1, 1, 1), b"\x53\x55", True),
+    ],
+)
+async def test_relay_clock_verdict(
+    target: int, path: tuple[int, ...], verdict: bytes, matched: bool
+) -> None:
+    """Preserve success and rejection for the correct clock sync only."""
+    gw, _, link = await connected(DIALECT_A)
+    try:
+        reply = build_frame(DIALECT_A, 3, 1, verdict, path=path, network_id=NET)
+        gw.responder = lambda air: [
+            rx_line(reply),
+            rx_line(build_ack(DIALECT_A, target, 1, NET)),
+        ]
+        acked, frame = await link.request(
+            target,
+            bytes.fromhex("52 19 01 01 03 0C 00 00 03"),
+            p.reply_predicate(p.OP_CLOCK_STEADY, 2),
+        )
+        assert acked
+        assert (frame is not None) is matched
+        if frame is not None:
+            assert frame.payload == verdict
+            assert p.reply_verdict(frame.payload, p.OP_CLOCK_STEADY) is (
+                verdict == b"\x53\x55"
+            )
+    finally:
+        await link.close()

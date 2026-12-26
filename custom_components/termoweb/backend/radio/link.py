@@ -26,6 +26,10 @@ from .survey import RawBurst, parse_run_tokens
 
 _LOGGER = logging.getLogger(__name__)
 
+# Only read commands observed via a single dialect-A relay. A write verdict
+# or a transport ACK must never satisfy one of these reads.
+_RELAY_READS = frozenset({b"\xb8", b"\xb0", b"\xbc", b"\x5a", b"\xda"})
+
 DEFAULT_PORT = 2323
 BANNER_PREFIX = "# termoweb_rx"
 QUERY_PREFIX = "# Q "
@@ -483,12 +487,41 @@ class RadioLink:
         air = build_frame(
             self._dialect, self._station_id, dst, payload, network_id=self._network_id
         )
+
+        # Steady-state clock sync is the only supported relayed verdict.
+        # Registration (51) also answers 53 but has separate pairing semantics.
+        clock_sync = (
+            payload[:1] == b"\x52"
+            and len(payload) == 9
+            and payload.endswith(b"\x03")
+        )
+
+        def matches_sender(frame: Frame) -> bool:
+            """Match direct replies and validated single-relay responses."""
+            if self._dialect.name != "A" or (
+                payload not in _RELAY_READS and not clock_sync
+            ):
+                return frame.src == dst
+            route = frame.path
+            if not route or route[0] == frame.src:
+                return frame.src == dst
+            if clock_sync and frame.payload not in (b"\x53\x55", b"\x53\x56"):
+                return False
+            return (
+                frame.payload[:1] == bytes([payload[0] + 1])
+                and len(route) == 5
+                and route[0] == dst
+                and route[1] == frame.src
+                and frame.src not in (0, 255, self._station_id)
+                and route[2:] == bytes([self._station_id]) * 3
+            )
+
         reply = self._add_frame_waiter(
             lambda rx: (
                 rx.frame.ok
                 and not rx.frame.is_ack
                 and rx.frame.network_id == self._network_id
-                and rx.frame.src == dst
+                and matches_sender(rx.frame)
                 and rx.frame.dst == self._station_id
                 and predicate(rx.frame)
             )

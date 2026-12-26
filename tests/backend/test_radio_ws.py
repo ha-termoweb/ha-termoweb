@@ -8,6 +8,7 @@ dispatcher. Only the radio link is faked (``tests.fakes.radio_link``).
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime
 import logging
 from types import SimpleNamespace
@@ -660,3 +661,27 @@ async def test_cancellation_inside_a_refresh_still_stops_the_loop(
     task = radio.listener.start()
     await settle()
     assert task.cancelled()
+
+
+async def test_forwarded_status_belongs_to_origin(hass: HomeAssistant) -> None:
+    """Acknowledge the relay while keeping the two heaters' readings separate."""
+    nodes = [{"type": "htr", "addr": str(i)} for i in (2, 3)]
+    radio = build(hass, nodes=nodes, dialect="A")
+    try:
+        radio.listener.start()
+        await settle(60)
+        link = radio.links[0]
+        link.sent.clear()
+        radio.deltas.clear()
+        status = bytes.fromhex("56 B9 18 24 2A 01 00 D1 2A 26 59 0A 01 26 00")
+        hop = received(3, status, dialect=DIALECT_A)
+        for origin in (2, 8):
+            path = bytes([origin, 3, 1, 1, 1])
+            link.deliver(replace(hop, frame=replace(hop.frame, path=path)))
+        await settle()
+        assert radio.changes_for("3") == []
+        assert radio.changes_for("2")[0]["stemp"] == "21.0"
+        assert radio.changes_for("2")[0]["mtemp"] == "20.9"
+        assert link.sent == [(3, p.confirm_report())]
+    finally:
+        await radio.listener.stop()
