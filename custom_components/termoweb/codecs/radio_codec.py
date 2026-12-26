@@ -170,12 +170,12 @@ def advanced_with_changes(
 
 
 def prog_from_program(record: protocol.ProgramRecord) -> list[int] | None:
-    """Return the 168-slot Monday-first ``prog``, or None if any hour is unknown."""
+    """Return Monday-first slots at the resolution reported by the heater."""
 
-    hourly = record.hourly_monday_first
-    if any(slot is None for slot in hourly):
+    slots = protocol.rotate_week(list(record.slots), record.resolution, to_wire=False)
+    if any(slot is None for slot in slots):
         return None
-    return [int(slot) for slot in hourly]
+    return [int(slot) for slot in slots]
 
 
 def settings_from_power_request(request: protocol.PowerRequest) -> dict[str, Any]:
@@ -197,10 +197,10 @@ def settings_from_power_record(record: protocol.PowerRecord) -> dict[str, Any]:
 
 
 def validate_prog(prog: Sequence[Any]) -> list[int]:
-    """Return ``prog`` as 168 slot codes 0/1/2, raising ValueError otherwise."""
+    """Return ``prog`` as 168 or 336 slot codes 0/1/2, raising ValueError otherwise."""
 
-    if isinstance(prog, (str, bytes)) or len(prog) != PROGRAM_LEN:
-        raise ValueError(f"prog must be {PROGRAM_LEN} values of 0, 1 or 2")
+    if isinstance(prog, (str, bytes)) or len(prog) not in (PROGRAM_LEN, 2 * PROGRAM_LEN):
+        raise ValueError(f"prog must be {PROGRAM_LEN} values or twice that number of 0, 1 or 2")
     values: list[int] = []
     for value in prog:
         try:
@@ -307,8 +307,9 @@ def encode_command(command: BaseCommand, dialect: Dialect = DIALECT_A) -> bytes:
         return protocol.write_presets(*_presets(command.presets))
     if isinstance(command, SetProgram):
         prog = validate_prog(command.program)
+        width = len(prog) // protocol.DAYS_PER_WEEK
         days = [
-            prog[day * HOURS_PER_DAY : (day + 1) * HOURS_PER_DAY]
+            prog[day * width : (day + 1) * width]
             for day in range(protocol.DAYS_PER_WEEK)
         ]
         return protocol.write_program(days, wire_slots=dialect.program_write_slots)
