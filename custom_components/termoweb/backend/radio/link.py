@@ -485,15 +485,15 @@ class RadioLink:
         )
 
         def matches_sender(frame: Frame) -> bool:
-            """Match one relayed dialect-A B9 reply only during a status read."""
+            """Match a direct reply or a single-relay status or programme read."""
             # Keep all transport acknowledgements and writes unchanged.
-            if self._dialect.name != "A" or payload != b"\xb8":
+            if self._dialect.name != "A" or payload not in (b"\xb8", b"\xb0"):
                 return frame.src == dst
             route = frame.path
             if not route or route[0] == frame.src:
                 return frame.src == dst
             return (
-                frame.payload.startswith(b"\xb9")
+                frame.payload[:1] == (b"\xb9" if payload == b"\xb8" else b"\xb1")
                 and len(route) == 5
                 and route[0] == dst
                 and route[1] == frame.src
