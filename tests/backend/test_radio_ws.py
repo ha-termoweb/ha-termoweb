@@ -398,9 +398,8 @@ async def test_frames_without_usable_content(radio: Radio) -> None:
     radio.deltas.clear()
 
     link.deliver(received(HEATER, bytes([p.OP_REPORT, 0xB9, 1, 2])))  # short report
-    split = [2] * (48 * 7)
-    split[1] = 0
-    link.deliver(received(HEATER, bytes([p.OP_REPORT, 0xB1]) + p._pack_slots(split)))
+    # Slot code 3 is unknown, even when the remaining half-hours are valid.
+    link.deliver(received(HEATER, bytes([p.OP_REPORT, 0xB1, 0xFF]) + bytes(83)))
     link.deliver(received(HEATER, bytes([p.OP_POWER_REQUEST, 1, 2, 3, 4])))  # odd BE
     link.deliver(received(HEATER, b"", tag=p.ROUTE_PROBE_TAG))  # route probe
     link.deliver(received(HEATER, b"\xc2\xf0\x39"))  # unknown unsolicited
