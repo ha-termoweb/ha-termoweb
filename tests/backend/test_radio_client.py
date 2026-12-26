@@ -301,8 +301,8 @@ async def test_program_read_failure_keeps_the_last_known_program() -> None:
 
 
 @pytest.mark.asyncio
-async def test_split_half_hour_program_is_cached_as_unknown() -> None:
-    """A 48-slot program with a split hour omits prog and is not re-read each poll."""
+async def test_split_half_hour_program_is_cached() -> None:
+    """A 48-slot program retains split hours across cached reads."""
 
     from custom_components.termoweb.backend.radio import protocol as p
 
@@ -312,8 +312,9 @@ async def test_split_half_hour_program_is_cached_as_unknown() -> None:
     await client.async_connect()
     links[0].reply(0xB0, b"\xb1" + p._pack_slots(slots))
 
-    assert "prog" not in await client.get_node_settings("dev", ("htr", "6"))
-    assert "prog" not in await client.get_node_settings("dev", ("htr", "6"))
+    for _ in range(2):
+        settings = await client.get_node_settings("dev", ("htr", "6"))
+        assert settings["prog"] == slots[48:] + slots[:48]
     assert links[0].payloads().count(b"\xb0") == 1
 
 
