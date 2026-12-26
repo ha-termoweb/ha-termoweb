@@ -488,14 +488,25 @@ class RadioLink:
             self._dialect, self._station_id, dst, payload, network_id=self._network_id
         )
 
+        # Steady-state clock sync is the only supported relayed verdict.
+        # Registration (51) also answers 53 but has separate pairing semantics.
+        clock_sync = (
+            payload[:1] == b"\x52"
+            and len(payload) == 9
+            and payload.endswith(b"\x03")
+        )
+
         def matches_sender(frame: Frame) -> bool:
-            """Match direct replies and validated single-relay reads."""
-            # Keep all transport acknowledgements and writes unchanged.
-            if self._dialect.name != "A" or payload not in _RELAY_READS:
+            """Match direct replies and validated single-relay responses."""
+            if self._dialect.name != "A" or (
+                payload not in _RELAY_READS and not clock_sync
+            ):
                 return frame.src == dst
             route = frame.path
             if not route or route[0] == frame.src:
                 return frame.src == dst
+            if clock_sync and frame.payload not in (b"\x53\x55", b"\x53\x56"):
+                return False
             return (
                 frame.payload[:1] == bytes([payload[0] + 1])
                 and len(route) == 5
