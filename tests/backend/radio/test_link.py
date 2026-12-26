@@ -1122,3 +1122,42 @@ async def test_relay_does_not_bypass_read_checks(
         assert frame is None
     finally:
         await link.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target", "path", "verdict", "matched"),
+    [
+        (2, (2, 3, 1, 1, 1), b"\x53\x55", True),
+        (2, (2, 3, 1, 1, 1), b"\x53\x56", True),
+        (2, (2, 3, 1, 1, 1), b"\x53\x00", False),
+        (2, (2, 4, 1, 1, 1), b"\x53\x55", False),
+        (3, (2, 3, 1, 1, 1), b"\x53\x55", False),
+        (3, (3, 1, 1, 1, 1), b"\x53\x55", True),
+    ],
+)
+async def test_relay_clock_verdict(
+    target: int, path: tuple[int, ...], verdict: bytes, matched: bool
+) -> None:
+    """Preserve success and rejection for the correct clock sync only."""
+    gw, _, link = await connected(DIALECT_A)
+    try:
+        reply = build_frame(DIALECT_A, 3, 1, verdict, path=path, network_id=NET)
+        gw.responder = lambda air: [
+            rx_line(reply),
+            rx_line(build_ack(DIALECT_A, target, 1, NET)),
+        ]
+        acked, frame = await link.request(
+            target,
+            bytes.fromhex("52 19 01 01 03 0C 00 00 03"),
+            p.reply_predicate(p.OP_CLOCK_STEADY, 2),
+        )
+        assert acked
+        assert (frame is not None) is matched
+        if frame is not None:
+            assert frame.payload == verdict
+            assert p.reply_verdict(frame.payload, p.OP_CLOCK_STEADY) is (
+                verdict == b"\x53\x55"
+            )
+    finally:
+        await link.close()
