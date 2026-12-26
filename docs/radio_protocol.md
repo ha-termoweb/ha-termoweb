@@ -49,7 +49,11 @@ to these read requests and their replies.
 
 Only a single relay with a matching origin, last hop and station padding
 is supported. The usual network, destination, integrity and reply checks
-still apply. Transport acknowledgements and write verdicts are unchanged.
+still apply. A nine-byte dialect-A keepalive clock sync (52, suffix 03)
+can also receive its 53 verdict via the same route. A 53 55 confirms the
+sync and a 53 56 reports rejection. The relay cannot claim either verdict
+for its own keepalive. Registration, heater settings, programme writes
+and transport acknowledgements are unchanged.
 
 ## 3. Dialects
 
