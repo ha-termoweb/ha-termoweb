@@ -174,7 +174,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         {
             vol.Required("prog"): vol.All(
                 [vol.All(int, vol.In([0, 1, 2]))],
-                vol.Length(min=168, max=168),
+                vol.Any(vol.Length(min=168, max=168), vol.Length(min=336, max=336)),
             )
         },
         _svc_set_schedule,
@@ -377,10 +377,12 @@ class HeaterClimateEntity(HeaterNode, HeaterNodeBase, ClimateEntity):
         """Return the active program slot index for the heater."""
 
         prog = getattr(state, "prog", None)
-        if not isinstance(prog, list) or len(prog) < 168:
+        if not isinstance(prog, list) or len(prog) not in (168, 336):
             return None
         now = dt_util.now()
-        return int(prog[now.weekday() * 24 + now.hour])
+        hour = now.weekday() * 24 + now.hour
+        index = 2 * hour + now.minute // 30 if len(prog) == 336 else hour
+        return int(prog[index])
 
     def _optimistic_update(self, mutator: Callable[[DomainState], None]) -> None:
         """Apply ``mutator`` to cached state and write the entity state."""
@@ -596,7 +598,7 @@ class HeaterClimateEntity(HeaterNode, HeaterNodeBase, ClimateEntity):
             "units": getattr(state, "units", None),
             "max_power": getattr(state, "max_power", None),
             "ptemp": getattr(state, "ptemp", None),
-            "prog": getattr(state, "prog", None),  # full weekly program (168 ints)
+            "prog": getattr(state, "prog", None),  # Monday-first weekly program
         }
 
         slot = self._current_prog_slot(state)
@@ -642,10 +644,14 @@ class HeaterClimateEntity(HeaterNode, HeaterNodeBase, ClimateEntity):
         self._refresh_fallback.schedule()
 
     async def async_set_schedule(self, prog: list[int]) -> None:
-        """Write the 7x24 tri-state program to the device."""
+        """Write a weekly program at a resolution supported by this heater."""
         # Validate defensively even though the schema should catch most issues
-        if not isinstance(prog, list) or len(prog) != 168:
-            raise ServiceValidationError("prog must be a list of 168 values")
+        if not isinstance(prog, list) or len(prog) not in (168, 336):
+            raise ServiceValidationError("prog must be a list of 168 or 336 values")
+        current = getattr(self.heater_state(), "prog", None)
+        half_hourly = isinstance(current, list) and len(current) == 336
+        if len(prog) == 336 and not half_hourly:
+            raise ServiceValidationError("No half-hour schedule reported by this heater")
         try:
             prog2 = [int(x) for x in prog]
         except (TypeError, ValueError) as err:
@@ -654,7 +660,10 @@ class HeaterClimateEntity(HeaterNode, HeaterNodeBase, ClimateEntity):
             raise ServiceValidationError("prog values must be 0, 1 or 2")
 
         def _apply(cur: DomainState) -> None:
-            cur.prog = list(prog2)
+            if half_hourly and len(prog2) == 168:
+                cur.prog = [slot for slot in prog2 for _ in range(2)]
+            else:
+                cur.prog = list(prog2)
 
         await self._commit_write(
             log_context="Schedule write",
