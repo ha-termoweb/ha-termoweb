@@ -1056,11 +1056,15 @@ async def test_probe_heaters_keeps_only_answering_addresses() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("requested", [2, 3])
-async def test_forwarded_status_matches_origin_only(requested: int) -> None:
-    """A forwarded B9 matches a read of its origin and never one of its relay."""
+@pytest.mark.parametrize("opcode", [p.OP_STATUS, p.OP_PROGRAM_READ])
+async def test_forwarded_read_matches_origin_only(requested: int, opcode: int) -> None:
+    """Match a forwarded status or programme only to its origin."""
     gw, _, link = await connected(DIALECT_A)
     try:
-        data = bytes.fromhex("B9 18 24 2A 01 00 D0 2A 26 18 14 01 25 00")
+        if opcode == p.OP_PROGRAM_READ:
+            data = bytes([0xB1]) + bytes([0x55]) * 84
+        else:
+            data = bytes.fromhex("B9 18 24 2A 01 00 D0 2A 26 18 14 01 25 00")
         reply = build_frame(
             DIALECT_A, 3, 1, data, path=(2, 3, 1, 1, 1), network_id=NET
         )
@@ -1069,7 +1073,7 @@ async def test_forwarded_status_matches_origin_only(requested: int) -> None:
             rx_line(build_ack(DIALECT_A, requested, 1, NET)),
         ]
         acked, frame = await link.request(
-            requested, p.request_status(), p.reply_predicate(p.OP_STATUS)
+            requested, bytes([opcode]), p.reply_predicate(opcode, len(data))
         )
         assert acked
         if requested == 2:
