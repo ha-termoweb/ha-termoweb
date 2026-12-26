@@ -26,6 +26,10 @@ from .survey import RawBurst, parse_run_tokens
 
 _LOGGER = logging.getLogger(__name__)
 
+# Only read commands observed via a single dialect-A relay. A write verdict
+# or a transport ACK must never satisfy one of these reads.
+_RELAY_READS = frozenset({b"\xb8", b"\xb0", b"\xbc", b"\x5a", b"\xda"})
+
 DEFAULT_PORT = 2323
 BANNER_PREFIX = "# termoweb_rx"
 QUERY_PREFIX = "# Q "
@@ -485,15 +489,15 @@ class RadioLink:
         )
 
         def matches_sender(frame: Frame) -> bool:
-            """Match a direct reply or a single-relay status or programme read."""
+            """Match direct replies and validated single-relay reads."""
             # Keep all transport acknowledgements and writes unchanged.
-            if self._dialect.name != "A" or payload not in (b"\xb8", b"\xb0"):
+            if self._dialect.name != "A" or payload not in _RELAY_READS:
                 return frame.src == dst
             route = frame.path
             if not route or route[0] == frame.src:
                 return frame.src == dst
             return (
-                frame.payload[:1] == (b"\xb9" if payload == b"\xb8" else b"\xb1")
+                frame.payload[:1] == bytes([payload[0] + 1])
                 and len(route) == 5
                 and route[0] == dst
                 and route[1] == frame.src
